@@ -5,10 +5,10 @@ import numpy as np
 
 from board import alley
 from config import BASE
-from exact import absorption, person_outcome, transition_matrix
+from exact import absorption, time_pmf, transition_matrix
 from hypothesis import chi2_gof
 from sampling import envelope_constant, taxi_lengths, taxi_lengths_inverse, taxi_pmf
-from simulate import HOME, OUT, play
+from simulate import HOME, play
 
 
 def gamblers_ruin(L, b, k):
@@ -46,18 +46,30 @@ def ruin_check(L=11, b=0.2, people=2000, seed=0):
 
 
 def mc_convergence(board, sizes, games, seed=0):
-    """Root-mean-square error of the Monte Carlo estimate of P(out) against the exact chain, per sample size.
+    """Root-mean-square error of the Monte Carlo estimate of P(get home by turn 100) against the exact chain,
+    per sample size.
 
     Bars never have a line here (c = n), so people are independent and the exact chain is exact.
+    That also means every group of m people within one simulation is itself an independent simulation of
+    m people, so each of the `games` simulations of max(sizes) people gives max(sizes) // m estimates for size m
+    (batch means). Returns the number of estimates per size as `repeats`.
     """
     n = max(sizes)
-    p = replace(BASE, n=n, c=n, t_max=100_000)
-    exact = person_outcome(board, p)[1]
-    errors = np.array([[np.mean(out[:m]) - exact for m in sizes]
-                       for out in (play(board, p, np.random.default_rng([seed, g]))["status"] == OUT
-                                   for g in range(games))])
-    return dict(sizes=np.array(sizes), rmse=np.sqrt(np.mean(errors ** 2, axis=0)),
+    p = replace(BASE, n=n, c=n)
+    exact = time_pmf(board, p, 100)[0].sum()
+    homes = [home_by(play(board, p, np.random.default_rng([seed, g]))) for g in range(games)]
+    rmse, repeats = [], []
+    for m in sizes:
+        estimates = np.concatenate([home[:n // m * m].reshape(-1, m).mean(axis=1) for home in homes])
+        rmse.append(np.sqrt(np.mean((estimates - exact) ** 2)))
+        repeats.append(len(estimates))
+    return dict(sizes=np.array(sizes), rmse=np.array(rmse), repeats=np.array(repeats),
                 theory=np.sqrt(exact * (1 - exact) / np.array(sizes)), exact=exact)
+
+
+def home_by(res, turn=100):
+    """Per person: home by this turn?"""
+    return (res["status"] == HOME) & (res["t_end"] <= turn)
 
 
 def sampler_check(alpha=BASE.alpha, lmax=BASE.N - 1, size=100_000, seed=0):
