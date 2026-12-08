@@ -24,7 +24,7 @@ class Board:
 
 
 def city(N):
-    """The baseline city on an N x N board. Positions are fractions of the board, so the layout scales with N.
+    """The city on an N x N board (the game uses N = 15). Positions are fractions of the board.
 
     Club near the top-left, home near the bottom-right, a river across the middle with a passage at
     both ends, one bar near the club and one at each passage.

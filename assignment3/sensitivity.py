@@ -4,6 +4,7 @@ Every model evaluation plays R nights with the Monte Carlo game and averages the
 The 'dummy' input does not change the game, it only sets the random seed. So its indices measure pure
 Monte Carlo noise (the noise floor), and two evaluations with the same dummy value use the same random
 numbers (common random numbers), which makes the effects of the real inputs less noisy.
+The board size (15 x 15), the taxi rate and the edge rule are not inputs: they stay at the baseline.
 """
 from dataclasses import replace
 
@@ -15,15 +16,12 @@ from simulate import run
 
 INPUTS = {  # name: (low, high, integer)
     "b": (0.0, 0.4, False),
-    "tau": (0.0, 0.1, False),
     "alpha": (1.0, 3.0, False),
-    "p_edge": (0.0, 1.0, False),
-    "N": (9, 25, True),
     "n": (10, 500, True),
     "c": (1, 5, True),
     "dummy": (0.0, 1.0, False),
 }
-OUTPUTS = ["frac_home_100", "p_out", "mean_time_home", "game_length", "mean_queue", "max_queue", "mean_wait"]
+OUTPUTS = ["frac_home_100", "p_out", "mean_time_home", "t_half", "mean_queue", "max_queue", "mean_wait"]
 BASELINE = {name: getattr(BASE, name, 0.5) for name in INPUTS}
 
 
@@ -73,19 +71,27 @@ def elasticities(R, seed=0, rel=0.1):
     """E_i = dY/dX_i * X_i / Y at the baseline, by a central difference with the same random numbers.
 
     Integer inputs move by at least 1. An input with baseline 0 gets NaN (elasticity undefined).
-    Returns {input: {output: E}}.
+    Night r of the low and the high run use the same seed, so the R differences are paired;
+    their spread gives a 95% half-width for E (the band to report, not only the number).
+    Returns {input: {output: (E, half_width)}}.
     """
     y0 = model({}, R, seed)
     result = {}
     for name, (lo, hi, integer) in INPUTS.items():
         x0 = BASELINE[name]
         if x0 == 0:
-            result[name] = {o: np.nan for o in OUTPUTS}
+            result[name] = {o: (np.nan, np.nan) for o in OUTPUTS}
             continue
         step = max(1, round(rel * x0)) if integer else rel * x0
         lo_x, hi_x = max(lo, x0 - step), min(hi, x0 + step)
-        y_lo, y_hi = model({name: lo_x}, R, seed), model({name: hi_x}, R, seed)
-        result[name] = {o: (y_hi[o] - y_lo[o]) / (hi_x - lo_x) * x0 / y0[o] for o in OUTPUTS}
+        y_lo, y_hi = [run(city(p.N), p, R, s) for p, s in (setup({name: lo_x}, seed), setup({name: hi_x}, seed))]
+        result[name] = {}
+        for o in OUTPUTS:
+            d = y_hi[o] - y_lo[o]                     # one difference per night
+            d = d[np.isfinite(d)]
+            scale = x0 / ((hi_x - lo_x) * y0[o])
+            half = 1.96 * np.std(d, ddof=1) / np.sqrt(len(d)) if len(d) > 1 else np.nan
+            result[name][o] = (np.mean(d) * scale, abs(half * scale))
     return result
 
 
@@ -119,6 +125,8 @@ def sobol(N, R, seed=0, n_boot=500):
 
     S_i  = mean( f(B) * (f(A_B^i) - f(A)) ) / Var(Y)
     S_Ti = mean( (f(A) - f(A_B^i))^2 ) / (2 Var(Y))
+    The outputs are centred (their mean subtracted) first. That does not change what S_i estimates, because
+    f(A_B^i) - f(A) has mean zero, but it removes a lot of noise when the mean is large compared to the spread.
     Row j of A_B^i has the same dummy (seed) as row j of A, except for i = dummy. Bands: bootstrap over rows (95%).
     Returns S1, ST with shape (k, outputs) and their bands with shape (2, k, outputs).
     """
@@ -141,7 +149,8 @@ def sobol(N, R, seed=0, n_boot=500):
         S1, ST = np.full((k, len(OUTPUTS)), np.nan), np.full((k, len(OUTPUTS)), np.nan)
         for m in range(len(OUTPUTS)):  # skip rows where this output is undefined (e.g. nobody got home)
             ok = rows[np.isfinite(fA[rows, m]) & np.isfinite(fB[rows, m]) & np.isfinite(fAB[:, rows, m]).all(axis=0)]
-            a, b, ab = fA[ok, m], fB[ok, m], fAB[:, ok, m]
+            f0 = np.mean(np.concatenate([fA[ok, m], fB[ok, m]]))
+            a, b, ab = fA[ok, m] - f0, fB[ok, m] - f0, fAB[:, ok, m] - f0  # centred
             var = np.var(np.concatenate([a, b]), ddof=1)
             S1[:, m] = np.mean(b * (ab - a), axis=1) / var
             ST[:, m] = 0.5 * np.mean((a - ab) ** 2, axis=1) / var

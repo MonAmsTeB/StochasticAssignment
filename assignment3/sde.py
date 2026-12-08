@@ -16,7 +16,7 @@ from exact import absorption, transition_matrix
 
 
 def b_for_peclet(gamma, cell):
-    """Memory b that gives v/D = gamma on cells of size `cell`: solves a b^2 + (2 - a/2) b - a/2 = 0, a = gamma*cell."""
+    """Bias b that gives v/D = gamma on cells of size `cell`: solves a b^2 + (2 - a/2) b - a/2 = 0, a = gamma*cell."""
     a = gamma * cell
     return (-(2 - a / 2) + np.sqrt((2 - a / 2) ** 2 + 2 * a ** 2)) / (2 * a)
 

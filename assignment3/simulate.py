@@ -16,8 +16,12 @@ DX = np.array([d[0] for d in DIRS])
 DY = np.array([d[1] for d in DIRS])
 
 
-def play(board, p, rng):
-    """Play one night. Returns per-person results and per-bar time series."""
+def play(board, p, rng, track=False):
+    """Play one night. Returns per-person results and per-bar time series.
+
+    With track=True it also returns path[t, person] = (x, y) after turn t and taxi[t, person] = took a taxi in turn t
+    (used to draw example paths).
+    """
     n, nb = p.n, len(board.bars)
     W, H = board.size
     lmax = max(W, H) - 1
@@ -37,6 +41,7 @@ def play(board, p, rng):
     in_bar = np.zeros((nb, p.t_max + 1), dtype=int)   # people in the bar (in line + being served)
     in_line = np.zeros((nb, p.t_max + 1), dtype=int)  # people waiting in line
     waits, stays = [], []                             # per bar visit: (bar, turns in line), (bar, turns in bar)
+    path, rides = [np.c_[x, y]], [np.zeros(n, dtype=bool)]
 
     for t in range(1, p.t_max + 1):
         # 1. service completions
@@ -70,6 +75,9 @@ def play(board, p, rng):
         x[m[move]], y[m[move]] = x2[move], y2[move]
         status[m[out]], t_end[m[out]] = OUT, t
         status[m[reach_home]], t_end[m[reach_home]] = HOME, t
+        if track:
+            path.append(np.c_[x, y])
+            rides.append(np.isin(np.arange(n), m[taxi]))
 
         # 3. join the queue
         e = m[enter]
@@ -96,18 +104,24 @@ def play(board, p, rng):
 
     return dict(status=status, t_end=t_end, turns=t, arrivals=arrivals,
                 in_bar=in_bar, in_line=in_line, waits=np.array(waits).reshape(-1, 2),
-                stays=np.array(stays).reshape(-1, 2))
+                stays=np.array(stays).reshape(-1, 2),
+                path=np.array(path) if track else None, taxi=np.array(rides) if track else None)
 
 
 def summary(res):
-    """The model outputs of one night."""
+    """The model outputs of one night.
+
+    t_half is the turn by which half the people are home or out (the median of t_end). People who are still
+    walking at t_max count as t_max, which does not change the median as long as at least half are done.
+    (The turn at which *everyone* is done is often cut off by t_max, so it is not used as an output.)
+    """
     home = res["status"] == HOME
     line = res["in_line"][:, 1:res["turns"] + 1]
     return dict(
         frac_home_100=np.mean(home & (res["t_end"] <= 100)),
         p_out=np.mean(res["status"] == OUT),
         mean_time_home=res["t_end"][home].mean() if home.any() else np.nan,
-        game_length=res["turns"],
+        t_half=np.median(res["t_end"]),
         mean_queue=line.mean(),
         max_queue=line.max(),
         mean_wait=res["waits"][:, 1].mean() if len(res["waits"]) else 0.0,
