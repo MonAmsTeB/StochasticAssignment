@@ -99,6 +99,5 @@ def time_test(board, p, R, width=20, seed=0, alpha=0.05):
     result = chi2_gof(observed, expected)
     result["reject"] = result["p"] < alpha
     lo = edges[result["first"]]
-    result.update(times=times, lo=lo, hi=np.append(lo[1:] - 1, p.t_max), p_home=f_home[1:].sum(),
-                  mean_exact=(np.arange(p.t_max + 1) * f_home).sum() / f_home[1:].sum())
+    result.update(times=times, lo=lo, hi=np.append(lo[1:] - 1, p.t_max))
     return result
