@@ -17,14 +17,14 @@ Requirements: Python 3 with `numpy`, `scipy` and `matplotlib` (tested with Pytho
 ```bash
 pip install numpy scipy matplotlib
 cd assignment3
-python figures.py --quick    # Table 1 and all 9 figures with small sample sizes, about 1-2 minutes (for testing)
-python figures.py            # Table 1 and all 9 figures with full sample sizes, about an hour (most of it for F7 and F8)
-python figures.py 3 9        # only figures F3 and F9 (add --quick if you like)
+python figures.py --quick    # Table 1 and all 8 figures with small sample sizes, about 1-2 minutes (for testing)
+python figures.py            # Table 1 and all 8 figures with full sample sizes, about an hour (most of it for F6 and F7)
+python figures.py 3 8        # only figures F3 and F8 (add --quick if you like)
 ```
 
 Output:
 - `figures/T1_standard_settings.png` (Table 1, made together with F1) and `figures/F1_board.png` …
-  `figures/F9_hypothesis2.png`
+  `figures/F8_hypothesis2.png`
 - `results/elasticities.csv`, `results/sobol.csv` (numbers for the tables)
 - key numbers (Little's law, test statistics) are printed in the terminal
 
@@ -79,7 +79,7 @@ Levels 1 and 3 agree when bars never have a line (c ≥ n); `checks.py` tests ex
 
 ```
 config.py ──► board.py ──► exact.py (levels 1-2) ──┐
-                  │                                 ├──► checks.py, hypothesis.py, sde.py, sensitivity.py ──► figures.py
+                  │                                 ├──► checks.py, hypothesis.py, sensitivity.py ──► figures.py
                   └──────► simulate.py (level 3) ───┘
 sampling.py (taxi jumps) is used by exact.py and simulate.py
 ```
@@ -92,10 +92,10 @@ sampling.py (taxi jumps) is used by exact.py and simulate.py
 | `exact.py` | transition matrix, master equation, absorption probabilities and expected turns, crowd density, bar arrival rates, fluid queue | master equation, Markov chains, queueing |
 | `simulate.py` | `play()` one night with n people and bar queues; `run()` R nights; `summary()` the outputs | Monte Carlo, M/M/c queues |
 | `checks.py` | gambler's ruin formula vs chain vs Monte Carlo, Monte Carlo error vs n, sampler check, Little's law | validation |
-| `sde.py` | 1D alley vs the SDE dX = v dt + √(2D) dW: exact formula and Euler–Maruyama | SDEs, continuum limit, Fokker–Planck |
+| `sde.py` | 1D alley vs the SDE dX = v dt + √(2D) dW: exact formula and Euler–Maruyama (F3) | SDEs, continuum limit, Fokker–Planck |
 | `hypothesis.py` | chi-square goodness-of-fit test; test A (are bar arrivals Poisson?) and test B (do the simulated times home match the exact chain?) | hypothesis testing, Poisson limit, master equation |
 | `sensitivity.py` | one-at-a-time, elasticities, Morris, Sobol (A/B/A_B tables), bootstrap bands | sensitivity analysis |
-| `figures.py` | makes Table 1 and F1–F9, writes the CSV tables; sample sizes in `FULL` and `QUICK` | |
+| `figures.py` | makes Table 1 and F1–F8, writes the CSV tables; sample sizes in `FULL` and `QUICK` | |
 
 ### Using the code directly
 
@@ -120,18 +120,18 @@ print(run(board, replace(BASE, c=1), R=10))     # the same with one bartender pe
 | Figure | Shows | Role |
 |---|---|---|
 | F1 | the board (edges: mirror, a move over the edge is blocked) | illustration |
-| T1 | Table 1: the standard settings and the ranges used in F7–F8; every figure names only what it changes | settings |
+| T1 | Table 1: the standard settings and the ranges used in F6–F7; every figure names only what it changes | settings |
 | F2 | master equation: expected people per square n·P_t(x) at turns 20, 50, 100 for loop (periodic) / mirror (reflecting) / sink (absorbing) edges (level 1) | result |
-| F3 | Monte Carlo: the running estimate of P(get home by turn 100) with its 95% CI converges to the exact chain as more people are simulated; the variance of the estimate falls as p(1−p)/n (c = n, so people are independent) | validation / Monte Carlo |
-| F4 | distribution of the time to get home: exact vs Monte Carlo; P(get home by turn 100) is the area left of turn 100 | validation / result |
+| F3 | SDE in a 1D alley (no taxis, no bars): Euler–Maruyama paths of dX = v dt + √(2D) dW, the noise-free ODE (everyone home at turn 55), and the exact P(home) = 0.88, equal to the board walk's exact chain | SDEs / continuum limit |
+| F4 | Monte Carlo: the running estimate of P(get home by turn 100) with its 95% CI converges to the exact chain as more people are simulated; the variance of the estimate falls as p(1−p)/n (c = n, so people are independent) | validation / Monte Carlo |
 | F5 | mean wait in line per bar (bars 1–3) vs bartenders per bar c (1–5), with each bar's arrival rate λ from the exact chain; a line builds when λ > c·μ = 0.25·c | queueing result |
-| F6 | the effect of the noise term, in a 1D alley of 15 squares (canal at square 0, home at 14, start at 3, standard b = 0.2, no taxis): the walk as the SDE dX = v dt + √(2D) dW in squares and turns, with v = b = 0.2 and D = ((1+b)/2 − b²)/2 = 0.28; Euler–Maruyama paths (5 that get home in green, 5 that end in the canal in blue, 20 more in grey) against the noise-free ODE dX = v dt (dashed: everyone home at turn 55); with noise 88% get home, at different turns (exact formula, and also 0.88 from the exact chain of the board walk) | SDE |
-| F7 | one-at-a-time curves (21 values per input, 50 nights each) with elasticities ± 95% CI (output: P(get home by turn 100)) | sensitivity |
-| F8 | Sobol first-order and total indices with 95% bootstrap bands and ΣS_i, for P(get home by turn 100) and the mean wait in line | sensitivity |
-| F9 | hypothesis test: the turn in which a person gets home vs the exact chain, with and without lines at the bars | hypothesis test |
+| F6 | one-at-a-time curves (21 values per input, 50 nights each) with elasticities ± 95% CI (output: P(get home by turn 100)) | sensitivity |
+| F7 | Sobol first-order and total indices with 95% bootstrap bands and ΣS_i, for P(get home by turn 100) and the mean wait in line | sensitivity |
+| F8 | hypothesis test: the turn in which a person gets home vs the exact chain, with and without lines at the bars | hypothesis test |
 
 Morris screening (`sensitivity.morris`), test A (are bar arrivals Poisson? `hypothesis.arrival_test`) and the taxi
-sampler check (`checks.sampler_check`) are still in the code, but no longer in the figures.
+sampler check (`checks.sampler_check`) are still in the code, but no longer in the figures. The figure for the time
+to get home was dropped; the SDE figure came back as F3, and the rest are renumbered without gaps.
 
 ---
 
@@ -167,7 +167,7 @@ sampler check (`checks.sampler_check`) are still in the code, but no longer in t
 - **Two scenarios:** c = n (nobody waits), where arrivals are a sum of many rare independent events, and c = 1, where
   people stuck in lines change the arrivals.
 
-## Hypothesis test B (F9)
+## Hypothesis test B (F8)
 
 - **H0:** the turn in which a person gets home, given that they are home by turn 400, follows
   f(t) / P(home by turn 400), with f(t) = P(get home in turn t) from the master equation (level 1).
@@ -176,8 +176,8 @@ sampler check (`checks.sampler_check`) are still in the code, but no longer in t
 - **Test:** chi-square goodness of fit; turns grouped in bins of 20, then merged until every expected count is ≥ 5;
   df = categories − 1 (the distribution is not estimated from the data).
 - **Two scenarios:** 100 bartenders per bar (nobody waits, so the exact chain is exact) and 1 bartender per bar
-  (people wait in line, which delays them). Full run (400 nights each): 100 bartenders gives p = 0.88 (do not reject),
-  1 bartender gives p ≈ 10⁻¹³ (reject). The quick run (150 nights) is too small to reject with 1 bartender.
+  (people wait in line, which delays them). Full run (1000 nights each; person 1 gets home by turn 400 in 375 and
+  323 of them): 100 bartenders gives p = 0.63 (do not reject), 1 bartender gives p ≈ 10⁻⁴⁹ (reject). The quick run (150 nights) is too small to reject with 1 bartender.
 
 ---
 

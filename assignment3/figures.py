@@ -1,10 +1,10 @@
-"""Make Table 1 (standard settings) and figures F1–F9, and print the key numbers.
+"""Make Table 1 (standard settings) and figures F1–F8, and print the key numbers.
 Figures go to figures/, sensitivity tables to results/.
 
 Usage:
-    python figures.py            # everything, full sample sizes (about an hour, most of it for Sobol, F8)
+    python figures.py            # everything, full sample sizes (about an hour, most of it for Sobol, F7)
     python figures.py --quick    # everything with small sample sizes (about 1-2 minutes), for testing
-    python figures.py 3 9        # only figures 3 and 9 (combine with --quick if you like)
+    python figures.py 3 8        # only figures 3 and 8 (combine with --quick if you like)
 """
 import csv
 import sys
@@ -27,14 +27,14 @@ from exact import absorption, bar_arrival_rate, crowd_density, time_pmf, transit
 from hypothesis import time_test
 from sde import p_home_continuum
 from sensitivity import BASELINE, INPUTS, OUTPUTS, elasticities, oat, sobol
-from simulate import HOME, play, run
+from simulate import play
 
 FIG_DIR = Path(__file__).parent / "figures"
 RES_DIR = Path(__file__).parent / "results"
 
-FULL = dict(nights=50, people=20_000, conv_games=50, em_paths=20_000,
-            oat_levels=21, sobol_N=256, sobol_R=4, test_R=400)
-QUICK = dict(nights=10, people=4000, conv_games=10, em_paths=4000,
+FULL = dict(nights=50, people=20_000, conv_games=50,
+            oat_levels=21, sobol_N=256, sobol_R=4, test_R=1000)
+QUICK = dict(nights=10, people=4000, conv_games=10,
              oat_levels=5, sobol_N=8, sobol_R=2, test_R=150)
 
 P_HOME = "P(get home by turn 100)"  # the one measure of getting home, in every figure
@@ -148,7 +148,7 @@ def table1():
         ["Line at a bar", "", "first come, first served", "fixed"],
         ["The night ends after", "", f"{BASE.t_max} turns", "fixed"],
     ]
-    header = ["Setting", "Symbol", "Standard value", "Range in F7–F8"]
+    header = ["Setting", "Symbol", "Standard value", "Range in F6–F7"]
     fig, ax = plt.subplots(figsize=(10, 4.3))
     fig.subplots_adjust(left=0.01, right=0.99, top=0.92, bottom=0.12)
     ax.axis("off")
@@ -207,111 +207,8 @@ def fig2(cfg):
     save(fig, "F2_crowd_density")
 
 
-# ---- F3: Monte Carlo -----------------------------------------------------------------------------
+# ---- F3: the effect of the noise term (ODE vs SDE) ------------------------------------------------
 def fig3(cfg):
-    fig, axes = plt.subplots(1, 2, figsize=(10.5, 4.6), constrained_layout=True)
-
-    # The city with enough bartenders (c = n): nobody waits, people walk independently, so every person is one
-    # independent run and the exact chain gives the true P(get home by turn 100).
-    board = city(BASE.N)
-    n = cfg["people"]
-    p = replace(BASE, n=n, c=n)
-    exact = time_pmf(board, p, 100)[0].sum()
-    home = home_by(play(board, p, np.random.default_rng(3)))
-    m = np.arange(1, n + 1)
-    est = np.cumsum(home) / m
-    half = 1.96 * np.sqrt(est * (1 - est) / m)
-    ax = axes[0]
-    ax.fill_between(m, est - half, est + half, color=SERIES[0], alpha=0.2, lw=0,
-                    label="95% CI: p̂ ± 1.96·√(p̂(1−p̂)/n)")
-    ax.plot(m, est, color=SERIES[0], lw=1.5, label="Monte Carlo estimate p̂")
-    ax.axhline(exact, color=TXT, lw=1.2, ls="--", label=f"exact chain: {exact:.3f}")
-    ax.set_xscale("log")
-    ax.set(xlim=(10, n), ylim=(0, exact + 0.3), title="One simulation: the estimate settles down",
-           xlabel="people simulated n (independent runs)", ylabel=P_HOME)
-    ax.legend(fontsize=8.5, loc="upper right")
-
-    sizes = [10, 30, 100, 300, 1000, 3000] if cfg is FULL else [10, 30, 100, 300, 1000]
-    conv = mc_convergence(board, sizes, cfg["conv_games"])
-    ax = axes[1]
-    ax.loglog(conv["sizes"], conv["rmse"] ** 2, "o", color=SERIES[0], ms=7,
-              label=f"measured over {conv['repeats'][-1]:,}–{conv['repeats'][0]:,} repeated simulations")
-    ax.loglog(conv["sizes"], conv["theory"] ** 2, "--", color=TXT, lw=1.2, label="theory p(1−p)/n: slope −1")
-    ax.set(title="Variance of the estimate ∝ 1/n", xlabel="people simulated n (independent runs)",
-           ylabel=f"variance of the estimate of {P_HOME}")
-    ax.legend(fontsize=8.5, loc="upper right")
-    changed(fig, "bartenders c = n (nobody waits, so people are independent); n is on the x-axis")
-    fig.suptitle("Monte Carlo simulation", fontweight="bold", x=0.01, ha="left")
-    save(fig, "F3_monte_carlo")
-
-
-# ---- F4: time to get home ------------------------------------------------------------------------
-def fig4(cfg):
-    board = city(BASE.N)
-    n = cfg["people"]
-    p = replace(BASE, n=n, c=n)
-    turns = 300
-    f_home, _ = time_pmf(board, p, turns)
-    res = play(board, p, np.random.default_rng(4))
-    home = res["status"] == HOME
-    edges = np.arange(0, turns + 1, 5)
-    exact_bins = np.add.reduceat(f_home[1:], edges[:-1])
-    mc_bins = np.histogram(res["t_end"][home], bins=edges + 0.5)[0] / n
-    exact_100, mc_100 = f_home[:101].sum(), home_by(res).mean()
-
-    fig, ax = plt.subplots(figsize=(8, 4.4), constrained_layout=True)
-    ax.step(edges[:-1], exact_bins, where="post", color=SERIES[0], lw=2, label="exact chain")
-    ax.plot(edges[:-1] + 2.5, mc_bins, "o", color=SERIES[1], ms=4, label=f"Monte Carlo, {n} people")
-    ax.axvline(100, color=TXT2, lw=1, ls=":")
-    ax.fill_between(edges[:21], exact_bins[:21], step="post", color=SERIES[0], alpha=0.15, lw=0)
-    top = max(exact_bins.max(), mc_bins.max())
-    ax.set_ylim(0, top * 1.3)
-    ax.text(103, top * 1.27, f"← {P_HOME} = shaded area\n    exact {exact_100:.3f}, Monte Carlo {mc_100:.3f}",
-            fontsize=9.5, color=TXT, ha="left", va="top")
-    ax.set(title="When does a person get home?", xlabel="turn", ylabel="probability per 5 turns")
-    ax.legend(loc="center right")
-    changed(fig, "bartenders c = n (nobody waits)")
-    save(fig, "F4_time_to_home")
-
-
-# ---- F5: bars and queues -------------------------------------------------------------------------
-def fig5(cfg):
-    board = city(BASE.N)
-    nb = len(board.bars)
-    lam = bar_arrival_rate(board, BASE, BASE.t_max)  # lambda_b(t): expected arrivals per turn, from the exact chain
-    L, lam_night, W = littles_law(play(board, BASE, np.random.default_rng([5, 0])))
-    print("F5 Little's law (one night), per bar: L =", np.round(L, 3), " lambda*W =", np.round(lam_night * W, 3))
-
-    # mean wait in line per bar: one mean per night (nights without visits to that bar are skipped), then the
-    # mean over nights with a 95% CI
-    cs = np.arange(1, 6)
-    waits = np.full((len(cs), cfg["nights"], nb), np.nan)
-    for i, c in enumerate(cs):
-        for r in range(cfg["nights"]):
-            w = play(board, replace(BASE, c=c), np.random.default_rng([50, r]))["waits"]
-            for k in range(nb):
-                if np.any(w[:, 0] == k):
-                    waits[i, r, k] = w[w[:, 0] == k, 1].mean()
-    fig, ax = plt.subplots(figsize=(8, 5), constrained_layout=True)
-    for k in range(nb):
-        x = waits[:, :, k]
-        count = np.sum(np.isfinite(x), axis=1)
-        mean, half = np.nanmean(x, axis=1), 1.96 * np.nanstd(x, axis=1, ddof=1) / np.sqrt(count)
-        ax.errorbar(cs, mean, yerr=half, fmt="o-", color=SERIES[k], lw=2, capsize=3,
-                    label=f"bar {k + 1}: λ up to {lam[k].max():.2f} per turn, {lam[k].sum():.0f} visits per night")
-    ax.set(title=f"Mean wait in line per bar ({cfg['nights']} nights per point, 95% CI)",
-           xlabel="bartenders per bar c", ylabel="mean wait in line (turns)")
-    ax.set_xticks(cs)
-    ax.legend(fontsize=9)
-
-    changed(fig, "the bartenders per bar c (x-axis)",
-            "λ = expected arrivals per turn at a bar, from the exact chain",
-            f"max service per bar c·μ = {BASE.mu:g}·c people per turn;  a line builds when λ > c·μ")
-    save(fig, "F5_bars")
-
-
-# ---- F6: the effect of the noise term (ODE vs SDE) ------------------------------------------------
-def fig6(cfg):
     """The board walk without taxis in a 1D alley of 15 squares (canal at square 0, home at square 14), as the SDE
     dX = v dt + sqrt(2D) dW in squares and turns, with the noise-free ODE dX = v dt as a dashed line.
 
@@ -379,11 +276,85 @@ def fig6(cfg):
             r"exact P(home) = $(1-e^{-v x_0/D})\,/\,(1-e^{-v L/D})$" + f" = {p_home:.2f}  (board walk, exact chain: "
             f"{p_board:.2f});  paths: Euler–Maruyama, Δt = {dt:g} turn")
     fig.suptitle("The effect of the noise", fontweight="bold", x=0.01, ha="left")
-    save(fig, "F6_sde")
+    save(fig, "F3_sde")
 
 
-# ---- F7: one-at-a-time and elasticities -----------------------------------------------------------
-def fig7(cfg):
+# ---- F4: Monte Carlo -----------------------------------------------------------------------------
+def fig4(cfg):
+    fig, axes = plt.subplots(1, 2, figsize=(10.5, 4.6), constrained_layout=True)
+
+    # The city with enough bartenders (c = n): nobody waits, people walk independently, so every person is one
+    # independent run and the exact chain gives the true P(get home by turn 100).
+    board = city(BASE.N)
+    n = cfg["people"]
+    p = replace(BASE, n=n, c=n)
+    exact = time_pmf(board, p, 100)[0].sum()
+    home = home_by(play(board, p, np.random.default_rng(3)))
+    m = np.arange(1, n + 1)
+    est = np.cumsum(home) / m
+    half = 1.96 * np.sqrt(est * (1 - est) / m)
+    ax = axes[0]
+    ax.fill_between(m, est - half, est + half, color=SERIES[0], alpha=0.2, lw=0,
+                    label="95% CI: p̂ ± 1.96·√(p̂(1−p̂)/n)")
+    ax.plot(m, est, color=SERIES[0], lw=1.5, label="Monte Carlo estimate p̂")
+    ax.axhline(exact, color=TXT, lw=1.2, ls="--", label=f"exact chain: {exact:.3f}")
+    ax.set_xscale("log")
+    ax.set(xlim=(10, n), ylim=(0, exact + 0.3), title="One simulation: the estimate settles down",
+           xlabel="people simulated n (independent runs)", ylabel=P_HOME)
+    ax.legend(fontsize=8.5, loc="upper right")
+
+    sizes = [10, 30, 100, 300, 1000, 3000] if cfg is FULL else [10, 30, 100, 300, 1000]
+    conv = mc_convergence(board, sizes, cfg["conv_games"])
+    ax = axes[1]
+    ax.loglog(conv["sizes"], conv["rmse"] ** 2, "o", color=SERIES[0], ms=7,
+              label=f"measured over {conv['repeats'][-1]:,}–{conv['repeats'][0]:,} repeated simulations")
+    ax.loglog(conv["sizes"], conv["theory"] ** 2, "--", color=TXT, lw=1.2, label="theory p(1−p)/n: slope −1")
+    ax.set(title="Variance of the estimate ∝ 1/n", xlabel="people simulated n (independent runs)",
+           ylabel=f"variance of the estimate of {P_HOME}")
+    ax.legend(fontsize=8.5, loc="upper right")
+    changed(fig, "bartenders c = n (nobody waits, so people are independent); n is on the x-axis")
+    fig.suptitle("Monte Carlo simulation", fontweight="bold", x=0.01, ha="left")
+    save(fig, "F4_monte_carlo")
+
+
+# ---- F5: bars and queues -------------------------------------------------------------------------
+def fig5(cfg):
+    board = city(BASE.N)
+    nb = len(board.bars)
+    lam = bar_arrival_rate(board, BASE, BASE.t_max)  # lambda_b(t): expected arrivals per turn, from the exact chain
+    L, lam_night, W = littles_law(play(board, BASE, np.random.default_rng([5, 0])))
+    print("F5 Little's law (one night), per bar: L =", np.round(L, 3), " lambda*W =", np.round(lam_night * W, 3))
+
+    # mean wait in line per bar: one mean per night (nights without visits to that bar are skipped), then the
+    # mean over nights with a 95% CI
+    cs = np.arange(1, 6)
+    waits = np.full((len(cs), cfg["nights"], nb), np.nan)
+    for i, c in enumerate(cs):
+        for r in range(cfg["nights"]):
+            w = play(board, replace(BASE, c=c), np.random.default_rng([50, r]))["waits"]
+            for k in range(nb):
+                if np.any(w[:, 0] == k):
+                    waits[i, r, k] = w[w[:, 0] == k, 1].mean()
+    fig, ax = plt.subplots(figsize=(8, 5), constrained_layout=True)
+    for k in range(nb):
+        x = waits[:, :, k]
+        count = np.sum(np.isfinite(x), axis=1)
+        mean, half = np.nanmean(x, axis=1), 1.96 * np.nanstd(x, axis=1, ddof=1) / np.sqrt(count)
+        ax.errorbar(cs, mean, yerr=half, fmt="o-", color=SERIES[k], lw=2, capsize=3,
+                    label=f"bar {k + 1}: λ up to {lam[k].max():.2f} per turn, {lam[k].sum():.0f} visits per night")
+    ax.set(title=f"Mean wait in line per bar ({cfg['nights']} nights per point, 95% CI)",
+           xlabel="bartenders per bar c", ylabel="mean wait in line (turns)")
+    ax.set_xticks(cs)
+    ax.legend(fontsize=9)
+
+    changed(fig, "the bartenders per bar c (x-axis)",
+            "λ = expected arrivals per turn at a bar, from the exact chain",
+            f"max service per bar c·μ = {BASE.mu:g}·c people per turn;  a line builds when λ > c·μ")
+    save(fig, "F5_bars")
+
+
+# ---- F6: one-at-a-time and elasticities -----------------------------------------------------------
+def fig6(cfg):
     key = "frac_home_100"
     m = OUTPUTS.index(key)
     res = oat(cfg["oat_levels"], cfg["nights"], seed=7)
@@ -407,11 +378,11 @@ def fig7(cfg):
     changed(fig, "each panel varies one input over its range in Table 1 (dotted line = standard value)",
             "Variance reduction: common random numbers. In each paired night the low and the high run of the "
             "elasticity use the same seed, and all points use the same seeds")
-    save(fig, "F7_one_at_a_time")
+    save(fig, "F6_one_at_a_time")
 
 
-# ---- F8: Sobol -------------------------------------------------------------------------------------
-def fig8(cfg):
+# ---- F7: Sobol -------------------------------------------------------------------------------------
+def fig7(cfg):
     S1, ST, S1_band, ST_band = sobol(cfg["sobol_N"], cfg["sobol_R"], seed=9)
     write_csv("sobol", ["output", "input", "S1", "S1_low", "S1_high", "ST", "ST_low", "ST_high"],
               [[o, name, S1[i, m], S1_band[0, i, m], S1_band[1, i, m], ST[i, m], ST_band[0, i, m], ST_band[1, i, m]]
@@ -440,11 +411,11 @@ def fig8(cfg):
     changed(fig, "b, α and n varied over their ranges in Table 1",
             f"{N * (len(names) + 2)} model runs of {cfg['sobol_R']} nights each: two sets A and B of {N} random "
             f"settings of (b, α, n), plus {N} runs per input with only that input taken from B")
-    save(fig, "F8_sobol")
+    save(fig, "F7_sobol")
 
 
-# ---- F9: hypothesis test -------------------------------------------------------------------------
-def fig9(cfg):
+# ---- F8: hypothesis test -------------------------------------------------------------------------
+def fig8(cfg):
     board = city(BASE.N)
     R = cfg["test_R"]
     scenarios = [(f"{BASE.n} bartenders per bar: nobody waits", replace(BASE, c=BASE.n)),
@@ -461,7 +432,7 @@ def fig9(cfg):
         verdict = "reject H0" if r["reject"] else "do not reject H0"
         ax.set(title=f"{name}\nχ² = {r['stat']:.1f}, df = {r['df']}, p = {r['p']:.3g} → {verdict}",
                xlabel="turn in which person 1 gets home (merged categories)")
-        print(f"F9 {name}: {len(r['times'])} of {R} nights used, chi2 = {r['stat']:.2f}, df = {r['df']}, "
+        print(f"F8 {name}:{len(r['times'])} of {R} nights used, chi2 = {r['stat']:.2f}, df = {r['df']}, "
               f"p = {r['p']:.4g}")
     axes[0].set_ylim(0, top * 1.25)  # room for the legend above the bars
     axes[0].set_ylabel("number of nights")
@@ -469,10 +440,10 @@ def fig9(cfg):
     fig.suptitle("Hypothesis test: does the turn in which a person gets home follow the exact chain (master equation)?",
                  fontweight="bold", x=0.01, ha="left")
     changed(fig, "only the bartenders c, as in the panel titles")
-    save(fig, "F9_hypothesis2")
+    save(fig, "F8_hypothesis2")
 
 
-FIGURES = [fig1, fig2, fig3, fig4, fig5, fig6, fig7, fig8, fig9]
+FIGURES = [fig1, fig2, fig3, fig4, fig5, fig6, fig7, fig8]
 
 if __name__ == "__main__":
     cfg = QUICK if "--quick" in sys.argv else FULL
